@@ -10,6 +10,7 @@ import {
   useReplaceDraftQuestions,
   useUpdateAssessment,
 } from '@/lib/assessment-api';
+import { saveQuestionImageMapping } from '@/lib/browser-question-images';
 import { NEW_ASSESSMENT_ID } from '@/ui/editor/editor-constants';
 import { useEditorCopy } from '@/ui/editor/use-editor-copy';
 
@@ -62,11 +63,6 @@ const createId = () => {
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
 };
 
-const toOptional = (value: string) => {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-};
-
 const parseOptionalInteger = (value: string) => {
   if (!value.trim()) return null;
   const parsed = Number.parseInt(value, 10);
@@ -89,6 +85,8 @@ const createBlankQuestion = (orderIndex: number): DraftQuestion => ({
   id: createId(),
   type: 'multiple_choice',
   prompt: '',
+  browserImageKey: null,
+  imageUrl: null,
   choices: [''],
   correctAnswer: { label: '', text: '' },
   points: null,
@@ -140,6 +138,8 @@ const createDraftFromApi = (
       id: question.id ?? createId(),
       type: question.type,
       prompt: question.prompt ?? '',
+      browserImageKey: question.browserImageKey ?? null,
+      imageUrl: question.imageUrl ?? null,
       choices: Array.isArray(question.choices) ? question.choices : [],
       correctAnswer: {
         label: question.correctAnswer?.label ?? '',
@@ -167,7 +167,7 @@ const buildAssessmentPayload = (
   assessment: AssessmentDraft,
   defaultTitle: string,
 ): AssessmentPayload => ({
-  title: assessment.title.trim() || defaultTitle,
+  title: assessment.title || defaultTitle,
   description: assessment.description ?? null,
   assessmentCategory: assessment.assessmentCategory ?? null,
   customCategoryLabel: assessment.customCategoryLabel ?? null,
@@ -177,21 +177,26 @@ const buildAssessmentPayload = (
 
 const buildQuestionsPayload = (draft: DraftState): Question[] =>
   draft.questions.map((question) => {
-    const cleanedChoices = question.choices.map((choice) => choice.trim()).filter(Boolean);
+    const cleanedChoices = question.choices;
     const useChoices = question.type === 'multiple_choice' || question.type === 'true_false';
 
     return {
+      id: question.id,
+      browserImageKey: question.browserImageKey,
       type: question.type,
-      prompt: question.prompt.trim(),
+      prompt: question.prompt,
       choices: useChoices ? cleanedChoices : null,
       correctAnswer: {
-        label: toOptional(question.correctAnswer.label) ?? null,
-        text: toOptional(question.correctAnswer.text) ?? null,
+        label: question.correctAnswer.label || null,
+        text: question.correctAnswer.text || null,
       },
       points: question.points ?? null,
       orderIndex: question.orderIndex,
     };
   });
+
+const hasBrowserImages = (questions: DraftQuestion[]) =>
+  questions.some((question) => Boolean(question.browserImageKey));
 
 const getErrorMessage = (error: unknown, fallback: string) => {
   if (typeof error === 'object' && error && 'message' in error) {
@@ -465,6 +470,18 @@ export const useEditorDraft = ({
     }));
   };
 
+  const handleQuestionImageChange = (
+    questionId: string,
+    image: { browserImageKey: string; imageUrl: string } | null,
+  ) => {
+    if (isQuestionEditingLocked) return;
+    updateQuestion(questionId, (question) => ({
+      ...question,
+      browserImageKey: image?.browserImageKey ?? null,
+      imageUrl: image?.imageUrl ?? null,
+    }));
+  };
+
   const handleAddChoice = () => {
     if (isQuestionEditingLocked) return;
     if (!selectedQuestion) return;
@@ -540,10 +557,17 @@ export const useEditorDraft = ({
       const version = await createDraftVersionMutation.mutateAsync({
         assessmentId: created.id,
       });
-      await replaceDraftQuestionsMutation.mutateAsync({
+      const savedQuestions = await replaceDraftQuestionsMutation.mutateAsync({
         assessmentVersionId: version.id,
         questions: buildQuestionsPayload(draftWithTitle),
       });
+      if (hasBrowserImages(draftWithTitle.questions)) {
+        await saveQuestionImageMapping(
+          created.id,
+          draftWithTitle.questions,
+          savedQuestions.questions,
+        );
+      }
       onSelectAssessment(created.id);
       setActionNotice(copy.notices.duplicated);
       setBaselineSnapshot(JSON.stringify(draftWithTitle));
@@ -553,15 +577,19 @@ export const useEditorDraft = ({
     }
   };
 
+  const savingRef = useRef(false);
+
   const handleSaveDraft = async () => {
+    if (savingRef.current) return false;
     if (isQuestionEditingLocked) {
       setActionError(copy.status.parsingLockedSaveError);
-      return;
+      return false;
     }
 
     setActionError(null);
     setActionNotice(null);
     const pending = pendingAction;
+    savingRef.current = true;
 
     try {
       if (isNewAssessment) {
@@ -571,10 +599,13 @@ export const useEditorDraft = ({
         const version = await createDraftVersionMutation.mutateAsync({
           assessmentId: created.id,
         });
-        await replaceDraftQuestionsMutation.mutateAsync({
+        const savedQuestions = await replaceDraftQuestionsMutation.mutateAsync({
           assessmentVersionId: version.id,
           questions: buildQuestionsPayload(draft),
         });
+        if (hasBrowserImages(draft.questions)) {
+          await saveQuestionImageMapping(created.id, draft.questions, savedQuestions.questions);
+        }
         if (!pending) {
           onSelectAssessment(created.id);
         }
@@ -583,7 +614,7 @@ export const useEditorDraft = ({
         if (pending) {
           resolvePendingAction(pending);
         }
-        return;
+        return true;
       }
 
       await updateAssessmentMutation.mutateAsync({
@@ -599,19 +630,39 @@ export const useEditorDraft = ({
         draftVersionId = version.id;
       }
 
-      await replaceDraftQuestionsMutation.mutateAsync({
+      const savedQuestions = await replaceDraftQuestionsMutation.mutateAsync({
         assessmentVersionId: draftVersionId,
         questions: buildQuestionsPayload(draft),
       });
+      const baselineQuestions = parseDraftSnapshot(baselineSnapshot, initialDraft).questions;
+      if (hasBrowserImages(draft.questions) || hasBrowserImages(baselineQuestions)) {
+        await saveQuestionImageMapping(
+          selectedAssessmentId,
+          draft.questions,
+          savedQuestions.questions,
+        );
+      }
       setBaselineSnapshot(JSON.stringify(draft));
       setLastSavedAt(new Date());
       if (pending) {
         resolvePendingAction(pending);
       }
+      return true;
     } catch (error) {
       setActionError(getErrorMessage(error, copy.errors.generic));
+      return false;
+    } finally {
+      savingRef.current = false;
     }
   };
+
+  useEffect(() => {
+    if (!assessment || !isDirty || isQuestionEditingLocked || pendingAction || actionError) return;
+    const timer = window.setTimeout(() => {
+      void handleSaveDraft();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  });
 
   const isSaving =
     createAssessmentMutation.isPending ||
@@ -628,7 +679,20 @@ export const useEditorDraft = ({
   };
 
   const handleReplaceQuestionsFromServer = (nextQuestions: Question[]) => {
-    const normalized = createDraftFromApi(assessment, nextQuestions, defaultTitle).questions;
+    const existingImages = new Map(
+      draft.questions
+        .filter((question) => question.browserImageKey)
+        .map((question) => [
+          question.id,
+          {
+            browserImageKey: question.browserImageKey,
+            imageUrl: question.imageUrl,
+          },
+        ]),
+    );
+    const normalized = createDraftFromApi(assessment, nextQuestions, defaultTitle).questions.map(
+      (question) => ({ ...question, ...existingImages.get(question.id) }),
+    );
     setDraft((current) => {
       const nextDraft = { ...current, questions: normalized };
       setBaselineSnapshot(JSON.stringify(nextDraft));
@@ -662,6 +726,7 @@ export const useEditorDraft = ({
     handleReorderQuestion,
     handleQuestionTypeChange,
     handleQuestionPromptChange,
+    handleQuestionImageChange,
     handleAddChoice,
     handleChoiceChange,
     handleChoiceRemove,

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { EditorLayoutMode } from '@/lib/use-editor-layout';
 import type { DraftQuestion } from '@/lib/use-editor-draft';
@@ -16,6 +16,8 @@ type QuestionEditorCardProps = {
   layout: EditorLayoutMode;
   questionTypeControl?: ReactNode;
   onPromptChange: (value: string) => void;
+  onImageUpload: (file: File) => Promise<void>;
+  onImageRemove: () => void;
   onAddChoice: () => void;
   onChoiceChange: (index: number, value: string) => void;
   onChoiceRemove: (index: number) => void;
@@ -38,6 +40,8 @@ export const QuestionEditorCard = ({
   layout,
   questionTypeControl,
   onPromptChange,
+  onImageUpload,
+  onImageRemove,
   onAddChoice,
   onChoiceChange,
   onChoiceRemove,
@@ -55,6 +59,8 @@ export const QuestionEditorCard = ({
   isGenerating = false,
 }: QuestionEditorCardProps) => {
   const copy = useEditorCopy();
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const isDocumentLayout = layout === 'document';
   const isInputLocked = isReadOnly || isGenerating;
   const footerStatus = isSaving
@@ -118,6 +124,7 @@ export const QuestionEditorCard = ({
               {metricsPanel}
               <p className="text-xs text-[#8b7a69]">{copy.labels.editableHint}</p>
             </div>
+
             <div className="space-y-3 rounded-xl border border-[#e4d8c8] bg-white/70 p-4">
               <Label
                 htmlFor="question-prompt"
@@ -139,6 +146,66 @@ export const QuestionEditorCard = ({
                   }
                 />
               </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-[#e4d8c8] bg-white/70 p-4">
+              <Label
+                htmlFor="question-image"
+                className="text-xs uppercase tracking-[0.2em] text-[#7f7468]"
+              >
+                {copy.labels.questionImage}
+              </Label>
+              {selectedQuestion.imageUrl ? (
+                <img
+                  src={selectedQuestion.imageUrl}
+                  alt={`${copy.labels.questionImage} ${selectedQuestion.orderIndex}`}
+                  className="max-h-72 max-w-full rounded-lg border border-[#e4d8c8] object-contain"
+                />
+              ) : null}
+              <Input
+                id="question-image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={isInputLocked || isUploadingImage}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (!file) return;
+                  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                    setImageError(copy.labels.imageInvalid);
+                    return;
+                  }
+                  if (file.size > 5 * 1024 * 1024) {
+                    setImageError(copy.labels.imageTooLarge);
+                    return;
+                  }
+                  setImageError(null);
+                  setIsUploadingImage(true);
+                  try {
+                    await onImageUpload(file);
+                  } catch {
+                    setImageError(copy.labels.imageUploadFailed);
+                  } finally {
+                    setIsUploadingImage(false);
+                  }
+                }}
+              />
+              {selectedQuestion.browserImageKey ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onImageRemove}
+                  disabled={isInputLocked || isUploadingImage}
+                >
+                  {copy.labels.removeImage}
+                </Button>
+              ) : null}
+              <p className="text-xs text-[#6b5c4d]">{copy.labels.imageHint}</p>
+              {imageError ? (
+                <p role="alert" className="text-sm text-red-700">
+                  {imageError}
+                </p>
+              ) : null}
             </div>
 
             {selectedQuestion.type === 'multiple_choice' ? (

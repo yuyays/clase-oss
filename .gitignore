@@ -13,3 +13,6 @@ coverage
 AGENTS.md
 fixtures
 .config/
+
+playwright-report/
+test-results/

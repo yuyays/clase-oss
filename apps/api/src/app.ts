@@ -42,7 +42,7 @@ app.use(
   }),
 );
 app.use(helmet());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 const enablePretty = process.env.LOG_PRETTY === 'true' || process.env.LOG_PRETTY === '1';
 
 const logger = pino(
@@ -79,7 +79,7 @@ app.get('/healthz', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok' });
 });
 
-if (betaAccessKey) {
+if (process.env.NODE_ENV === 'production' && betaAccessKey) {
   app.use((req, res, next) => {
     if (req.path === '/healthz' || req.method === 'OPTIONS') {
       return next();
@@ -129,5 +129,8 @@ app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     return res.status(500).json({ error: 'missing environment configuration' });
   }
 
-  return res.status(500).json({ error: 'internal server error' });
+  return res.status(502).json({
+    error:
+      'Processing failed. Check the AI provider configuration, then try again or start a blank assessment.',
+  });
 });

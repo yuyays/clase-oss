@@ -8,6 +8,8 @@ import {
   useQuestionGenerationJob,
   useRegenerateQuestion,
 } from '@/lib/assessment-api';
+import { exportProject } from '@/lib/local-projects';
+import { storeQuestionImage } from '@/lib/browser-question-images';
 import { useEditorDraft, type DraftQuestion } from '@/lib/use-editor-draft';
 import { useEditorLayoutPreference } from '@/lib/use-editor-layout';
 import { useLocalStorage } from '@/lib/use-local-storage';
@@ -122,6 +124,7 @@ export const EditorLayout = ({
     handleReorderQuestion,
     handleQuestionTypeChange,
     handleQuestionPromptChange,
+    handleQuestionImageChange,
     handleAddChoice,
     handleChoiceChange,
     handleChoiceRemove,
@@ -142,6 +145,12 @@ export const EditorLayout = ({
   });
 
   const regenerateQuestionMutation = useRegenerateQuestion();
+  const handleImageUpload = async (file: File) => {
+    if (!selectedQuestion) return;
+    const questionId = selectedQuestion.id;
+    const image = await storeQuestionImage(file);
+    handleQuestionImageChange(questionId, image);
+  };
   const { data: generationJob } = useQuestionGenerationJob(generationJobId, true);
 
   const { getQuestionMetrics, averageCorrectRate } = useQuestionMetrics(
@@ -415,7 +424,7 @@ export const EditorLayout = ({
 
   const handleConfirmNext = async () => {
     if (!selectedQuestionId) return;
-    await handleSaveDraft();
+    if (!(await handleSaveDraft())) return;
 
     const nextQuestion =
       findNextUnreviewedQuestion(draft.questions, selectedQuestionIndex) ??
@@ -432,6 +441,7 @@ export const EditorLayout = ({
 
   const handleGenerateQuestion = async () => {
     if (!selectedQuestion) return;
+    if (isDirty && !(await handleSaveDraft())) return;
     showActionError(null);
     showActionNotice(null);
     try {
@@ -451,6 +461,7 @@ export const EditorLayout = ({
 
   const handleGenerateSimilarQuestion = async () => {
     if (!selectedQuestion) return;
+    if (isDirty && !(await handleSaveDraft())) return;
     showActionError(null);
     showActionNotice(null);
     const estimated = selectedQuestionMetrics?.estimatedCorrectRate;
@@ -657,6 +668,13 @@ export const EditorLayout = ({
               <p className="mt-2 text-sm text-[#2b2621]">
                 <MathText text={question.prompt} fallback={copy.questionList.untitled} />
               </p>
+              {question.imageUrl ? (
+                <img
+                  src={question.imageUrl}
+                  alt={`${copy.labels.questionImage} ${question.orderIndex}`}
+                  className="mt-3 max-h-64 max-w-full object-contain"
+                />
+              ) : null}
               {['multiple_choice', 'true_false'].includes(question.type) ? (
                 <div className="mt-3 grid gap-2 md:grid-cols-2">
                   {previewChoices(question).map((choice, index) => (
@@ -712,6 +730,10 @@ export const EditorLayout = ({
       layout={layout}
       questionTypeControl={layout === 'studio' ? questionTypeControl : undefined}
       onPromptChange={handleQuestionPromptChange}
+      onImageUpload={handleImageUpload}
+      onImageRemove={() => {
+        if (selectedQuestion) handleQuestionImageChange(selectedQuestion.id, null);
+      }}
       onAddChoice={handleAddChoice}
       onChoiceChange={handleChoiceChange}
       onChoiceRemove={handleChoiceRemove}
@@ -792,6 +814,25 @@ export const EditorLayout = ({
             isSaving={isSaving}
             ready={ready}
             onSaveDraft={handleSaveDraft}
+            canDownloadProject={Boolean(assessment?.id) && !isDirty && !isSaving && !isGenerating}
+            onDownloadProject={async () => {
+              if (!assessment?.id) return;
+              try {
+                const blob = await exportProject(assessment.id);
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `${assessment.title.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80) || 'assessment'}.clase.json`;
+                link.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch {
+                showActionError(
+                  locale === 'ja'
+                    ? 'プロジェクトをダウンロードできませんでした。画像とブラウザーの保存設定を確認してください。'
+                    : 'Could not download this project. Check question images and browser storage permissions.',
+                );
+              }
+            }}
             layout={layout}
             onLayoutChange={setLayout}
             isStudentView={isStudentView}

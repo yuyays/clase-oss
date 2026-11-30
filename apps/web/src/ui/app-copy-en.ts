@@ -73,7 +73,7 @@ export const APP_COPY = {
     uploadFileLabel: 'Upload file',
     uploadHelper: 'Max size 20MB. PDF or DOCX.',
     retentionNotice:
-      'Your upload is available in this browser for 24 hours. Download your work before it expires.',
+      'Documents and drafts stay in this browser. Download a project file to back up your work.',
     providerNotice: 'Parsing may send the document to the configured AI provider.',
     sampleSourcesTitle: 'Sample PDF',
     sampleSourcesBody: 'Choose a sample PDF with one click.',
@@ -83,7 +83,7 @@ export const APP_COPY = {
     sampleUseLoading: 'Fetching...',
     sampleFetchFailed: 'Failed to fetch the sample PDF. Please try again.',
     uploadButton: 'Upload and parse',
-    uploadingButton: 'Uploading...',
+    uploadingButton: 'Extracting questions… Keep this page open.',
     selectFileError: 'Select a file to upload.',
     invalidFile: 'Please upload a PDF or DOCX file.',
     uploadFailed: 'Upload failed. Please try again.',

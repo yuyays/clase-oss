@@ -1,52 +1,47 @@
-# Clase LMS
+# Clase
 
-## Demo
+Open a PDF or DOCX, extract questions with AI, edit them, and print or save as PDF. Projects, original documents, and question images are stored in the current browser using IndexedDB. Editing and printing saved projects need no backend connection.
 
-Try the hosted demo: https://web-production-176df.up.railway.app/
+[Try the hosted demo](https://web-production-176df.up.railway.app/).
 
-Watch the demo video: https://canva.link/egumqag1akqqkxj
+## Development
 
-## Local development
+Use the Node and pnpm versions pinned in `package.json` (`engines.node` and `packageManager`).
 
-### Prerequisites
-
-- Node.js 24
-- pnpm 11 (11.28.2 is pinned in `package.json`)
-- Redis (for workers)
-
-### Install
-
-```
-pnpm install
+```bash
+pnpm install --frozen-lockfile
+cp apps/api/.env.example apps/api/.env
+pnpm dev:all
 ```
 
-### Env setup
+Set an AI provider key in `apps/api/.env`. The editor runs at http://localhost:5173 and processing at http://localhost:3001. Configure `VITE_API_BASE_URL` if the API is elsewhere. Start a blank assessment to work without AI or API credentials.
 
-- See `docs/env.md` for required variables.
-- `apps/api/.env.example`
-- `apps/worker/.env.example`
-- `apps/web/.env.example`
+```bash
+pnpm lint
+pnpm typecheck
+pnpm build
+pnpm exec playwright install chromium
+pnpm test
+```
 
-### Run
+Tests mock AI responses; they do not spend provider credits. Browser tests cover autosave/reload, project backup and restore with images, printing, offline editing, and extraction failures.
 
-- Apply migrations: `pnpm db:migrate` (from the repo root, with `DATABASE_URL` set)
-- API: `pnpm dev` (from `apps/api`)
-- API pretty logs: `pnpm dev:pretty` (from `apps/api`)
-- Worker: `pnpm dev` (from `apps/worker`)
-- Worker pretty logs: `pnpm dev:pretty` (from `apps/worker`)
-- Web: `pnpm dev` (from `apps/web`)
+## Saving work
 
-### Notes
+Edits autosave in this browser. The home page lists its saved projects. Download a `.clase.json` project from the editor to back up or move your work; open it from the home page to create a new local copy. Project files include questions, attached images, the original document, and print settings. Use Print and your browser's Save as PDF for the final worksheet.
 
-- API and worker need Redis running at `REDIS_URL`.
-- The hosted app has no sign-in or shared library. Each upload belongs to the
-  browser session that created it and expires after 24 hours. Download the
-  edited assessment before then.
-- The API uses Redis for daily anonymous usage limits. The worker removes
-  expired database records and uploaded files every hour.
+Browser storage is not a backup: clearing site data, switching browser profiles, private browsing, or browser storage eviction can remove projects. Unsaved changes display a pending state; keep the page open until saved. An AI request interrupted by navigation must be retried; jobs do not run in the background.
 
-## License
+## Hosting
 
-Clase is licensed under the [MIT License](LICENSE). The bundled Noto Sans JP
-and Noto Serif JP fonts retain the
-[SIL Open Font License 1.1](apps/web/public/licenses/OFL-1.1.txt).
+Deploy two processes from the repository root. For `@clase/api`, build with `pnpm --filter @clase/shared build && pnpm --filter @clase/api build` and start with `pnpm --filter @clase/api start`. For `web`, use `apps/web/Dockerfile`, which serves the app and proxies API requests through Caddy. On Railway, set `RAILWAY_DOCKERFILE_PATH=apps/web/Dockerfile` on the web service. Keep the web origin stable so existing browser storage remains accessible.
+
+The only backend features are `POST /process-document`, `POST /generate-question`, and `GET /healthz`. Documents are handled in memory and sent to the configured AI provider for extraction. The API keeps no document files, assessment records, or job results. OpenAI requests disable response storage; temporary uploaded provider files are deleted after processing. Provider retention policies still apply. Processing requires the page to remain open, and is subject to host HTTP timeouts. Limits are per API instance (two concurrent AI requests, twenty attempts per IP per minute).
+
+Production requires `BETA_ACCESS_KEY` and an explicit `CORS_ORIGIN`; keep provider keys in the API environment. Set `API_UPSTREAM` and the same `BETA_ACCESS_KEY` on the web host: its `/api` proxy injects `x-beta-key` on the server. Use `VITE_API_BASE_URL=/api`. Never put a provider key in `VITE_*` variables. See [environment settings](docs/env.md).
+
+## Transition from the server-backed version
+
+This change does not migrate or delete existing server-saved assessments. Before switching, export anything still needed using the old deployment. Old server URLs cannot load server records in the local editor; re-upload the source document or open a local project backup.
+
+After deploying and verifying the new API and web builds, retire the old worker and Redis service, remove database/Supabase/Redis variables from the remaining deployments, and revoke their old credentials at the issuing providers. Deleting configuration alone does not revoke a credential. Existing database data and storage buckets are untouched by this repository change. The `drizzle/` directory contains historical migrations only.

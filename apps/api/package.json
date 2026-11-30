@@ -9,26 +9,27 @@
     "dev:pretty": "LOG_PRETTY=true bash ../../scripts/dev-node.sh server | pino-pretty -c",
     "lint": "oxlint src",
     "start": "node dist/src/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test dist/src/processing/document.test.js dist/src/processing/llm/openai.test.js dist/src/routes/processing.test.js"
   },
   "dependencies": {
     "@clase/shared": "workspace:*",
-    "bullmq": "^6.3.15",
     "cors": "^2.8.6",
-    "dotenv": "^18.0.8",
-    "drizzle-orm": "^0.45.4",
+    "dotenv": "^18.0.9",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
-    "ioredis": "^6.0.0",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "pino": "^10.4.0",
-    "pino-http": "^11.0.0"
+    "pino-http": "^11.0.0",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "pino-pretty": "^13.2.0"
   }
 }

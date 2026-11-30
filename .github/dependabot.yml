@@ -15,3 +15,14 @@ updates:
         update-types:
           - minor
           - patch
+  # Automated tag updates for the web image base. Only patch/minor bumps
+  # within the current line are accepted: odd Node majors never become LTS,
+  # and even majors are adopted manually once they enter LTS in October.
+  - package-ecosystem: docker
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major

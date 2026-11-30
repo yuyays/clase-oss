@@ -1,3 +1,4 @@
+import { useLocale } from '@/ui/locale';
 import type { QuestionType } from '@/lib/assessment-api';
 import type { EditorLayoutMode } from '@/lib/use-editor-layout';
 import { cn } from '@/lib/utils';
@@ -16,6 +17,8 @@ type EditorHeaderProps = {
   isSaving: boolean;
   ready: boolean;
   onSaveDraft: () => void;
+  onDownloadProject: () => void;
+  canDownloadProject: boolean;
   layout: EditorLayoutMode;
   onLayoutChange: (layout: EditorLayoutMode) => void;
   isStudentView: boolean;
@@ -36,6 +39,8 @@ export const EditorHeader = ({
   isSaving,
   ready,
   onSaveDraft,
+  onDownloadProject,
+  canDownloadProject,
   layout,
   onLayoutChange,
   isStudentView,
@@ -51,6 +56,7 @@ export const EditorHeader = ({
   missingPointsCount,
 }: EditorHeaderProps) => {
   const copy = useEditorCopy();
+  const { locale } = useLocale();
   const layoutOptions: Array<{ label: string; value: EditorLayoutMode }> = [
     { label: copy.layoutOptions.studio, value: 'studio' },
     { label: copy.layoutOptions.document, value: 'document' },
@@ -101,6 +107,14 @@ export const EditorHeader = ({
               {saveStatus}
             </span>
           ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onDownloadProject}
+            disabled={!canDownloadProject}
+          >
+            {locale === 'ja' ? 'プロジェクトをダウンロード' : 'Download project'}
+          </Button>
           <Button
             variant="outline"
             size="sm"

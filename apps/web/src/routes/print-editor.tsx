@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '@tanstack/react-router';
 
 import type { Question, QuestionType } from '@/lib/assessment-api';
+import { useBrowserQuestionImages } from '@/lib/browser-question-images';
 import { useAssessment, useDraftQuestions } from '@/lib/assessment-api';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useLocale } from '@/ui/locale';
@@ -174,6 +175,8 @@ const PRINT_COPY_JA: PrintCopy = {
   },
 };
 
+const EMPTY_QUESTIONS: Question[] = [];
+
 export const PrintEditorRoute = () => {
   const { assessmentId } = useParams({ from: '/print-editor/$assessmentId' });
   const navigate = useNavigate();
@@ -193,12 +196,17 @@ export const PrintEditorRoute = () => {
     refetch: refetchQuestions,
   } = useDraftQuestions(assessmentId);
 
+  const browserImages = useBrowserQuestionImages(
+    assessmentId,
+    draftQuestionsData?.questions ?? EMPTY_QUESTIONS,
+  );
+
   const questions = useMemo<PrintQuestion[]>(() => {
-    const list = draftQuestionsData?.questions ?? [];
+    const list = browserImages.questions;
     return [...list]
       .sort((a, b) => a.orderIndex - b.orderIndex)
       .map((question, index) => ({ ...question, id: question.id ?? `question-${index}` }));
-  }, [draftQuestionsData?.questions]);
+  }, [browserImages.questions]);
 
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -210,15 +218,23 @@ export const PrintEditorRoute = () => {
   const [tooTallQuestions, setTooTallQuestions] = useState<Record<string, boolean>>({});
   const [cappedQuestions, setCappedQuestions] = useState<Record<string, boolean>>({});
 
-  const [printSettings, setPrintSettings] = useLocalStorage<PrintSettings>(
-    `print-settings-${assessmentId}`,
-    {
+  const defaultPrintSettings = useMemo<PrintSettings>(
+    () => ({
       className: '',
       date: '',
       nameLabel: copy.labels.name,
       showPoints: false,
       paperStyle: 'white',
-    },
+    }),
+    [copy.labels.name],
+  );
+  const [storedPrintSettings, setPrintSettings] = useLocalStorage<PrintSettings>(
+    `print-settings-${assessmentId}`,
+    defaultPrintSettings,
+  );
+  const printSettings = useMemo(
+    () => ({ ...defaultPrintSettings, ...storedPrintSettings }),
+    [defaultPrintSettings, storedPrintSettings],
   );
 
   const [questionSettings, setQuestionSettings] = useLocalStorage<
@@ -284,17 +300,21 @@ export const PrintEditorRoute = () => {
       const next = { ...current };
       questions.forEach((question) => {
         const existingSettings = next[question.id];
-        if (!existingSettings) {
-          next[question.id] = getDefaultSettings(question);
-          return;
-        }
-
-        if (typeof existingSettings.showAnswerLines !== 'boolean') {
-          next[question.id] = {
-            ...existingSettings,
-            showAnswerLines: question.type === 'short_answer' || question.type === 'written',
-          };
-        }
+        const defaults = getDefaultSettings(question);
+        next[question.id] = {
+          ...defaults,
+          ...existingSettings,
+          lines:
+            typeof existingSettings?.lines === 'number' && Number.isFinite(existingSettings.lines)
+              ? Math.max(0, Math.trunc(existingSettings.lines))
+              : defaults.lines,
+          showAnswerLines:
+            typeof existingSettings?.showAnswerLines === 'boolean'
+              ? existingSettings.showAnswerLines
+              : defaults.showAnswerLines,
+          choiceLayout:
+            existingSettings?.choiceLayout === 'two-column' ? 'two-column' : defaults.choiceLayout,
+        };
       });
       return next;
     });
@@ -484,6 +504,7 @@ export const PrintEditorRoute = () => {
   };
 
   const handlePrint = () => {
+    if (isAssessmentLoading || isQuestionsLoading || !browserImages.ready) return;
     window.print();
   };
 
@@ -532,7 +553,11 @@ export const PrintEditorRoute = () => {
             <Button variant="outline" size="xs" onClick={openSettings}>
               {copy.actions.printSettings}
             </Button>
-            <Button size="sm" onClick={handlePrint}>
+            <Button
+              size="sm"
+              onClick={handlePrint}
+              disabled={isAssessmentLoading || isQuestionsLoading || !browserImages.ready}
+            >
               {copy.actions.print}
             </Button>
           </div>
@@ -541,7 +566,7 @@ export const PrintEditorRoute = () => {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="print-stage-wrapper py-1 lg:py-0">
-          {isAssessmentLoading || isQuestionsLoading ? (
+          {isAssessmentLoading || isQuestionsLoading || !browserImages.ready ? (
             <p className="text-sm text-muted-foreground">Loading...</p>
           ) : questions.length === 0 ? (
             <p className="text-sm text-muted-foreground">{copy.labels.noQuestions}</p>
@@ -621,6 +646,17 @@ export const PrintEditorRoute = () => {
                           <p className="print-question-prompt mt-2 text-sm font-medium">
                             <MathText text={question.prompt} />
                           </p>
+                          {question.imageUrl ? (
+                            <img
+                              src={question.imageUrl}
+                              alt={
+                                locale === 'ja'
+                                  ? `設問 ${index + 1} の画像`
+                                  : `Image for question ${index + 1}`
+                              }
+                              className="mt-3 max-h-64 max-w-full object-contain print:max-h-64"
+                            />
+                          ) : null}
                           {choices.length > 0 ? (
                             <div
                               className={

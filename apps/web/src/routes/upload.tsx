@@ -8,12 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useCreateAssessment, useUploadAssessmentAsset } from '@/lib/assessment-api';
 import { cn } from '@/lib/utils';
-import { getEditorUploadParsingGateKey } from '@/ui/editor/editor-constants';
+import { LocalProjectsPanel } from '@/ui/local-projects-panel';
 import { useAppCopy } from '@/ui/use-app-copy';
 
 const ACCEPTED_EXTENSIONS = ['pdf', 'docx'];
-const UPLOAD_ATTEMPT_TTL_MS = 6 * 60 * 60 * 1000;
-const UPLOAD_ATTEMPT_STORAGE_PREFIX = 'upload-attempt';
 const SAMPLE_PDFS = [{ id: 'demo', fileName: 'clase-demo-worksheet.pdf' }];
 
 const getBaseTitle = (fileName: string) => fileName.replace(/\.[^/.]+$/, '').trim();
@@ -31,75 +29,6 @@ const formatFileSize = (bytes: number) => {
   return `${mb.toFixed(1)} MB`;
 };
 
-const createUploadAttemptKey = () => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-};
-
-const getFileFingerprint = (file: File) =>
-  [file.name, file.size, file.lastModified, file.type].join('|');
-
-type PersistedUploadAttempt = {
-  key: string;
-  fingerprint: string;
-  updatedAt: number;
-};
-
-const getUploadAttemptStorageKey = (assessmentId: string) =>
-  `${UPLOAD_ATTEMPT_STORAGE_PREFIX}:${assessmentId}`;
-
-const readPersistedUploadAttempt = (assessmentId: string): PersistedUploadAttempt | null => {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  const raw = window.sessionStorage.getItem(getUploadAttemptStorageKey(assessmentId));
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as PersistedUploadAttempt;
-    if (
-      typeof parsed.key !== 'string' ||
-      typeof parsed.fingerprint !== 'string' ||
-      typeof parsed.updatedAt !== 'number'
-    ) {
-      window.sessionStorage.removeItem(getUploadAttemptStorageKey(assessmentId));
-      return null;
-    }
-
-    if (Date.now() - parsed.updatedAt > UPLOAD_ATTEMPT_TTL_MS) {
-      window.sessionStorage.removeItem(getUploadAttemptStorageKey(assessmentId));
-      return null;
-    }
-
-    return parsed;
-  } catch {
-    window.sessionStorage.removeItem(getUploadAttemptStorageKey(assessmentId));
-    return null;
-  }
-};
-
-const writePersistedUploadAttempt = (assessmentId: string, attempt: PersistedUploadAttempt) => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  window.sessionStorage.setItem(getUploadAttemptStorageKey(assessmentId), JSON.stringify(attempt));
-};
-
-const clearPersistedUploadAttempt = (assessmentId: string) => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  window.sessionStorage.removeItem(getUploadAttemptStorageKey(assessmentId));
-};
-
 export const UploadRoute = () => {
   const copy = useAppCopy();
   const navigate = useNavigate();
@@ -109,7 +38,6 @@ export const UploadRoute = () => {
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadAttemptKey, setUploadAttemptKey] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const [sampleLoadingId, setSampleLoadingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,7 +53,6 @@ export const UploadRoute = () => {
     }
     setSelectedFile(file);
     setUploadError(null);
-    setUploadAttemptKey(null);
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -192,125 +119,24 @@ export const UploadRoute = () => {
       setUploadError(copy.upload.selectFileError);
       return;
     }
-
     setUploadError(null);
-
-    let attemptedAssessmentId: string | null = activeAssessmentId;
-
     try {
-      let targetAssessmentId = activeAssessmentId;
-
-      if (!targetAssessmentId) {
-        const title = getBaseTitle(selectedFile.name) || copy.upload.untitledAssessment;
-        const created = await createAssessmentMutation.mutateAsync({ title });
-        targetAssessmentId = created.id;
-
-        await navigate({
-          to: '/',
-          search: { assessmentId: targetAssessmentId },
-          replace: true,
+      let assessmentId = activeAssessmentId;
+      if (!assessmentId) {
+        const created = await createAssessmentMutation.mutateAsync({
+          title: getBaseTitle(selectedFile.name) || copy.upload.untitledAssessment,
         });
+        assessmentId = created.id;
+        await navigate({ to: '/', search: { assessmentId }, replace: true });
       }
-
-      attemptedAssessmentId = targetAssessmentId;
-
-      const fingerprint = getFileFingerprint(selectedFile);
-      const persistedAttempt = readPersistedUploadAttempt(targetAssessmentId);
-      const persistedAttemptKey =
-        persistedAttempt?.fingerprint === fingerprint ? persistedAttempt.key : null;
-      const currentAttemptKey = uploadAttemptKey ?? persistedAttemptKey ?? createUploadAttemptKey();
-
-      if (uploadAttemptKey !== currentAttemptKey) {
-        setUploadAttemptKey(currentAttemptKey);
-      }
-
-      writePersistedUploadAttempt(targetAssessmentId, {
-        key: currentAttemptKey,
-        fingerprint,
-        updatedAt: Date.now(),
-      });
-
-      await uploadAssessmentAssetMutation.mutateAsync({
-        assessmentId: targetAssessmentId,
-        file: selectedFile,
-        idempotencyKey: currentAttemptKey,
-      });
-
-      if (typeof window !== 'undefined') {
-        window.sessionStorage.setItem(getEditorUploadParsingGateKey(targetAssessmentId), '1');
-      }
-
-      setUploadAttemptKey(null);
-      clearPersistedUploadAttempt(targetAssessmentId);
-      await navigate({
-        to: '/editor/$assessmentId',
-        params: { assessmentId: targetAssessmentId },
-      });
+      await uploadAssessmentAssetMutation.mutateAsync({ assessmentId, file: selectedFile });
+      await navigate({ to: '/editor/$assessmentId', params: { assessmentId } });
     } catch (error) {
-      const status =
-        typeof error === 'object' && error && 'status' in error
-          ? Number((error as { status?: unknown }).status)
-          : null;
       const message =
-        typeof error === 'object' &&
-        error &&
-        'message' in error &&
-        typeof error.message === 'string'
-          ? error.message
-          : '';
-      const normalizedMessage = message.toLowerCase();
-      const idempotencyStatus =
-        typeof error === 'object' &&
-        error &&
-        'details' in error &&
-        typeof (error as { details?: unknown }).details === 'object' &&
-        (error as { details?: { idempotencyStatus?: string } }).details?.idempotencyStatus
-          ? String(
-              (error as { details?: { idempotencyStatus?: string } }).details?.idempotencyStatus,
-            )
-          : null;
-
-      if (status === 409 && idempotencyStatus === 'processing') {
-        setUploadError(copy.upload.uploadInProgress);
-        return;
-      }
-
-      if (status === 409 && idempotencyStatus === 'failed') {
-        setUploadAttemptKey(null);
-        if (attemptedAssessmentId) {
-          clearPersistedUploadAttempt(attemptedAssessmentId);
-        }
-        setUploadError(copy.upload.uploadRetryNewAttempt);
-        return;
-      }
-
-      if (
-        status === 0 ||
-        status === 503 ||
-        normalizedMessage.includes('econnreset') ||
-        normalizedMessage.includes('failed to fetch') ||
-        normalizedMessage.includes('networkerror') ||
-        normalizedMessage.includes('connection interrupted')
-      ) {
-        setUploadError(`${copy.upload.uploadInterrupted} ${copy.upload.uploadRetryHint}`);
-        return;
-      }
-
-      if (
-        status === 408 ||
-        normalizedMessage.includes('timed out') ||
-        normalizedMessage.includes('timeout')
-      ) {
-        setUploadError(`${copy.upload.uploadTimeout} ${copy.upload.uploadRetryHint}`);
-        return;
-      }
-
-      if (message) {
-        setUploadError(message);
-        return;
-      }
-
-      setUploadError(copy.upload.uploadFailed);
+        typeof error === 'object' && error && 'message' in error
+          ? String(error.message)
+          : copy.upload.uploadFailed;
+      setUploadError(message);
     }
   };
 
@@ -319,6 +145,7 @@ export const UploadRoute = () => {
 
   return (
     <section className="w-full max-w-full space-y-5 overflow-x-hidden sm:space-y-6 md:space-y-8">
+      <LocalProjectsPanel />
       <div className="relative w-full max-w-full overflow-hidden rounded-3xl border border-[#e1d6c8] bg-[#f6f1e8] px-4 py-5 shadow-[0_14px_34px_-26px_rgba(43,38,33,0.35)] sm:px-6 sm:py-6 sm:shadow-[0_25px_60px_-55px_rgba(43,38,33,0.8)] md:px-9 md:py-7">
         <div className="pointer-events-none absolute -right-12 -top-20 h-48 w-48 rounded-full bg-[#e7c1a9]/70 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-10 h-40 w-40 rounded-full bg-[#c86b3c]/10 blur-3xl" />

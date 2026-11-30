@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "24.x",
-    "pnpm": ">=11.0.0 <12.0.0"
+    "node": "26.x",
+    "pnpm": ">=12.0.0 <13.0.0"
   },
-  "packageManager": "pnpm@11.28.2",
+  "packageManager": "pnpm@12.16.1",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -17,18 +17,15 @@
     "typecheck": "pnpm -r typecheck",
     "format": "oxfmt --check",
     "format:write": "oxfmt --write",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio",
-    "test:api": "bash scripts/api-workflow.sh",
-    "test:parse": "bash scripts/parse-workflow.sh"
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @clase/shared build && pnpm --filter @clase/api build && pnpm --filter @clase/api test && playwright test"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "drizzle-kit": "^0.31.11",
-    "oxfmt": "^0.73.0",
-    "oxlint": "^1.88.0",
-    "oxlint-tsgolint": "^7.0.2004",
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.6",
+    "oxfmt": "^0.75.0",
+    "oxlint": "^1.90.0",
+    "oxlint-tsgolint": "^7.0.2005",
     "typescript": "^7.0.2"
   }
 }

@@ -73,7 +73,7 @@ export const APP_COPY = {
     uploadFileLabel: 'ファイルをアップロード',
     uploadHelper: '最大 20MB。PDF または DOCX。',
     retentionNotice:
-      'アップロードしたデータは、このブラウザーで24時間利用できます。期限前にダウンロードしてください。',
+      '文書と下書きはこのブラウザーに保存されます。バックアップにはプロジェクトファイルをダウンロードしてください。',
     providerNotice: '解析のため、文書が設定されたAIプロバイダーに送信される場合があります。',
     sampleSourcesTitle: 'サンプルPDF',
     sampleSourcesBody: 'ワンクリックでサンプルPDFを選択できます。',
@@ -83,7 +83,7 @@ export const APP_COPY = {
     sampleUseLoading: '取得中...',
     sampleFetchFailed: 'サンプルPDFの取得に失敗しました。もう一度お試しください。',
     uploadButton: 'アップロードして解析',
-    uploadingButton: 'アップロード中...',
+    uploadingButton: '設問を抽出中です。このページを開いたままお待ちください。',
     selectFileError: 'アップロードするファイルを選択してください。',
     invalidFile: 'PDF または DOCX のファイルを選択してください。',
     uploadFailed: 'アップロードに失敗しました。もう一度お試しください。',

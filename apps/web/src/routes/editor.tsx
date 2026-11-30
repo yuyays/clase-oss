@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 
 import { useEditorData } from '@/lib/use-editor-data';
+import { useBrowserQuestionImages } from '@/lib/browser-question-images';
 import { AssessmentAccessState } from '@/ui/AssessmentAccessState';
 import { EditorLayout } from '@/ui/editor/EditorLayout';
 import { NEW_ASSESSMENT_ID } from '@/ui/editor/editor-constants';
@@ -30,6 +31,7 @@ export const EditorRoute = ({ initialAssessmentId = null }: EditorRouteProps) =>
   });
 
   const displayAssessmentId = selectedAssessmentId ?? activeAssessmentId;
+  const browserImages = useBrowserQuestionImages(assessment?.id ?? null, questions);
 
   if (loadError) {
     return <AssessmentAccessState error={loadError} onRetry={() => void retryLoad()} />;
@@ -50,10 +52,10 @@ export const EditorRoute = ({ initialAssessmentId = null }: EditorRouteProps) =>
       selectedAssessmentId={displayAssessmentId}
       onSelectAssessment={handleSelectAssessment}
       assessment={assessment}
-      questions={questions}
+      questions={browserImages.questions}
       assessmentVersionId={assessmentVersionId}
-      isLoading={isLoading}
-      ready={ready}
+      isLoading={isLoading || !browserImages.ready}
+      ready={ready && browserImages.ready}
     />
   );
 };

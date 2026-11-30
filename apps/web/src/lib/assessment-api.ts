@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiFetch } from './api-client';
+import {
+  createLocalAssessment,
+  getProject,
+  listProjects,
+  processLocalDocument,
+  replaceLocalQuestions,
+  updateLocalAssessment,
+  updateProject,
+} from './local-projects';
 
 export type AssessmentCategory = 'quiz' | 'midterm' | 'final' | 'practice' | 'other' | null;
 
@@ -49,6 +58,8 @@ export type Question = {
   assessmentVersionId?: string;
   type: QuestionType;
   prompt: string;
+  browserImageKey?: string | null;
+  imageUrl?: string | null;
   choices: string[] | null;
   correctAnswer: CorrectAnswer;
   points: number | null;
@@ -120,76 +131,93 @@ export type UploadAssessmentAssetResponse = {
   };
 };
 
-const getAssessment = (assessmentId: string) =>
-  apiFetch<Assessment>(`/assessments/${assessmentId}`);
-
-const getDraftQuestions = (assessmentId: string) =>
-  apiFetch<DraftQuestionsResponse>(`/assessments/${assessmentId}/questions`);
-
-const createAssessment = (payload: AssessmentPayload) =>
-  apiFetch<Assessment>('/assessments', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-
-const updateAssessment = (assessmentId: string, payload: Partial<AssessmentPayload>) =>
-  apiFetch<Assessment>(`/assessments/${assessmentId}`, {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
-
-const createDraftVersion = (assessmentId: string) =>
-  apiFetch<AssessmentVersion>(`/assessments/${assessmentId}/versions`, {
-    method: 'POST',
-  });
-
-const replaceDraftQuestions = (assessmentVersionId: string, questions: Question[]) =>
-  apiFetch<DraftQuestionsResponse>(`/assessment-versions/${assessmentVersionId}/questions`, {
-    method: 'PUT',
-    body: JSON.stringify(questions),
-  });
-
-const publishAssessment = (assessmentId: string) =>
-  apiFetch<AssessmentVersion>(`/assessments/${assessmentId}/publish`, {
-    method: 'POST',
-  });
-
-const uploadAssessmentAsset = (
-  assessmentId: string,
-  file: File,
-  options?: { idempotencyKey?: string },
-) => {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const headers = new Headers();
-  if (options?.idempotencyKey) {
-    headers.set('Idempotency-Key', options.idempotencyKey);
-  }
-
-  return apiFetch<UploadAssessmentAssetResponse>(`/assessments/${assessmentId}/assets`, {
-    method: 'POST',
-    body: formData,
-    headers,
-  });
+const getAssessment = async (id: string) => (await getProject(id)).assessment;
+const getDraftQuestions = async (id: string): Promise<DraftQuestionsResponse> => {
+  const project = await getProject(id);
+  return { assessmentVersion: project.version, questions: project.questions };
 };
-
-const getParsingStatus = (assessmentId: string) =>
-  apiFetch<ParsingStatus>(`/assessments/${assessmentId}/parsing-status`);
-
-const regenerateQuestion = (
+const createAssessment = createLocalAssessment;
+const updateAssessment = updateLocalAssessment;
+const createDraftVersion = async (id: string) => (await getProject(id)).version;
+const replaceDraftQuestions = replaceLocalQuestions;
+const publishAssessment = async (id: string) => (await getProject(id)).version;
+const uploadAssessmentAsset = (id: string, file: File, _options?: { idempotencyKey?: string }) =>
+  processLocalDocument(id, file);
+const getParsingStatus = async (id: string) => (await getProject(id)).parsing;
+const completedGenerations = new Map<string, QuestionGenerationJob>();
+const regenerateQuestion = async (
   questionId: string,
   targetCorrectRate: number,
   mode: 'replace' | 'insert',
   style: 'rewrite' | 'similar',
-) =>
-  apiFetch<RegenerateQuestionResponse>(`/questions/${questionId}/regenerate`, {
+): Promise<RegenerateQuestionResponse> => {
+  const project = (await listProjects()).find((project) =>
+    project.questions.some((question) => question.id === questionId),
+  );
+  const question = project?.questions.find((question) => question.id === questionId);
+  if (!project || !question) throw new Error('Save the question before generating a variant.');
+  const { title, description, assessmentCategory, customCategoryLabel, subject, grade } =
+    project.assessment;
+  const result = await apiFetch<{ question: Question }>('/generate-question', {
     method: 'POST',
-    body: JSON.stringify({ targetCorrectRate, mode, style }),
+    body: JSON.stringify({
+      assessment: { title, description, assessmentCategory, customCategoryLabel, subject, grade },
+      question: {
+        type: question.type,
+        prompt: question.prompt,
+        choices: question.choices,
+        correctAnswer: question.correctAnswer,
+        points: question.points,
+        orderIndex: question.orderIndex,
+      },
+      targetCorrectRate,
+      style,
+    }),
   });
-
-const getQuestionGenerationJob = (jobId: string) =>
-  apiFetch<QuestionGenerationJob>(`/question-generation-jobs/${jobId}`);
+  const resultQuestionId = mode === 'insert' ? crypto.randomUUID() : questionId;
+  await updateProject(project.id, (current) => {
+    // Reject a stale response instead of overwriting edits from another tab.
+    const existing = current.questions.find((item) => item.id === questionId);
+    if (JSON.stringify(existing) !== JSON.stringify(question))
+      throw new Error('This question changed while generating. Please try again.');
+    const next = {
+      ...result.question,
+      id: resultQuestionId,
+      assessmentVersionId: current.version.id,
+      browserImageKey: question.browserImageKey,
+    };
+    const questions = current.questions.flatMap((item) =>
+      item.id === questionId ? (mode === 'insert' ? [item, next] : [next]) : [item],
+    );
+    return {
+      ...current,
+      questions: questions.map((item, index) => ({ ...item, orderIndex: index + 1 })),
+    };
+  });
+  const jobId = crypto.randomUUID();
+  if (completedGenerations.size >= 100)
+    completedGenerations.delete(completedGenerations.keys().next().value!);
+  completedGenerations.set(jobId, {
+    id: jobId,
+    status: 'success',
+    errorMessage: null,
+    updatedAt: new Date().toISOString(),
+    mode,
+    style,
+    resultQuestionId,
+  });
+  return { jobId, status: 'success' };
+};
+const getQuestionGenerationJob = async (id: string) => {
+  const result = completedGenerations.get(id);
+  if (!result) throw new Error('Processing was interrupted. Please try again.');
+  return result;
+};
+export const useLocalAssessments = () =>
+  useQuery({
+    queryKey: ['local-assessments'],
+    queryFn: async () => (await listProjects()).map((project) => project.assessment),
+  });
 
 export const useAssessment = (assessmentId?: string | null) =>
   useQuery({
@@ -209,7 +237,13 @@ export const useDraftQuestions = (assessmentId?: string | null) =>
     refetchOnWindowFocus: false,
   });
 
-export const useCreateAssessment = () => useMutation({ mutationFn: createAssessment });
+export const useCreateAssessment = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: createAssessment,
+    onSuccess: () => client.invalidateQueries({ queryKey: ['local-assessments'] }),
+  });
+};
 
 export const useUpdateAssessment = () => {
   const queryClient = useQueryClient();
@@ -221,8 +255,10 @@ export const useUpdateAssessment = () => {
       assessmentId: string;
       payload: Partial<AssessmentPayload>;
     }) => updateAssessment(assessmentId, payload),
-    onSuccess: (_data, variables) =>
-      queryClient.invalidateQueries({ queryKey: ['assessment', variables.assessmentId] }),
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ['local-assessments'] });
+      await queryClient.invalidateQueries({ queryKey: ['assessment', variables.assessmentId] });
+    },
   });
 };
 

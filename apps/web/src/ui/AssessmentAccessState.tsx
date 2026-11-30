@@ -14,7 +14,7 @@ const COPY = {
   en: {
     unavailableTitle: 'This upload is unavailable',
     unavailableBody:
-      'Uploads are available for 24 hours in the browser where they were created. This link may have expired or been opened in another browser. Upload the file again to continue.',
+      'This project is not saved in this browser. Open a downloaded Clase project file, or upload the document again.',
     failedTitle: 'Could not load this upload',
     failedBody: 'There was a connection or server problem. Try loading it again.',
     newUpload: 'Upload a file',
@@ -23,7 +23,7 @@ const COPY = {
   ja: {
     unavailableTitle: 'このアップロードは利用できません',
     unavailableBody:
-      'アップロードしたデータは、作成したブラウザーで24時間利用できます。このリンクの期限が切れたか、別のブラウザーで開いた可能性があります。続けるには、ファイルをもう一度アップロードしてください。',
+      'このブラウザーにプロジェクトがありません。保存したClaseプロジェクトファイルを開くか、文書をもう一度アップロードしてください。',
     failedTitle: 'アップロードを読み込めませんでした',
     failedBody: '接続またはサーバーに問題が発生しました。もう一度読み込んでください。',
     newUpload: 'ファイルをアップロード',
