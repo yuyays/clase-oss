@@ -21,10 +21,10 @@
     "test": "pnpm --filter @clase/shared build && pnpm --filter @clase/api build && pnpm --filter @clase/api test && playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   }
